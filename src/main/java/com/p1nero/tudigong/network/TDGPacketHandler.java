@@ -1,6 +1,8 @@
 package com.p1nero.tudigong.network;
 
 import com.p1nero.tudigong.TuDiGongMod;
+import com.p1nero.tudigong.network.packet.client.PreviewData;
+import com.p1nero.tudigong.network.packet.server.RequestPreview;
 import com.p1nero.tudigong.network.packet.client.AddJourneyMapWaypointPacket;
 import com.p1nero.tudigong.network.packet.client.AddXaeroMapWaypointPacket;
 import com.p1nero.tudigong.network.packet.client.OpenTudiGongDialoguePacket;
@@ -27,7 +29,7 @@ public final class TDGPacketHandler {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar(TuDiGongMod.MOD_ID).versioned("2");
+        PayloadRegistrar registrar = event.registrar(TuDiGongMod.MOD_ID).versioned("4");
 
         registerClient(registrar, AddXaeroMapWaypointPacket.TYPE, AddXaeroMapWaypointPacket.STREAM_CODEC);
         registerClient(registrar, AddJourneyMapWaypointPacket.TYPE, AddJourneyMapWaypointPacket.STREAM_CODEC);
@@ -40,6 +42,8 @@ public final class TDGPacketHandler {
         registerClient(registrar, SyncStructureTypesPacket.TYPE, SyncStructureTypesPacket.STREAM_CODEC);
         registerClient(registrar, OpenTudiGongDialoguePacket.TYPE, OpenTudiGongDialoguePacket.STREAM_CODEC);
 
+        registerClient(registrar, PreviewData.TYPE, PreviewData.STREAM_CODEC);
+        registerServer(registrar, RequestPreview.TYPE, RequestPreview.STREAM_CODEC);
         registerServer(registrar, HandleSearchPacket.TYPE, HandleSearchPacket.STREAM_CODEC);
         registerServer(registrar, TeleportToServerPacket.TYPE, TeleportToServerPacket.STREAM_CODEC);
         registerServer(registrar, HandleNpcInteractionPacket.TYPE, HandleNpcInteractionPacket.STREAM_CODEC);

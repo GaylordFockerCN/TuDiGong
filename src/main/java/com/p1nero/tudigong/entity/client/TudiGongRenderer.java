@@ -3,6 +3,7 @@ package com.p1nero.tudigong.entity.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.p1nero.tudigong.TuDiGongMod;
+import com.p1nero.tudigong.client.render.SpiritMist;
 import com.p1nero.tudigong.entity.TudiGongEntity;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -12,53 +13,55 @@ import net.minecraft.util.Mth;
 import org.jetbrains.annotations.NotNull;
 
 public class TudiGongRenderer extends MobRenderer<TudiGongEntity, TudiGongModel<TudiGongEntity>> {
-    public TudiGongRenderer(EntityRendererProvider.Context pContext) {
-        super(pContext, new TudiGongModel<>(pContext.bakeLayer(TudiGongModel.LAYER_LOCATION)), 0.2F);
+    public TudiGongRenderer(EntityRendererProvider.Context context) {
+        super(context, new TudiGongModel<>(context.bakeLayer(TudiGongModel.LAYER_LOCATION)), 0.2F);
     }
 
     @Override
-    public @NotNull ResourceLocation getTextureLocation(@NotNull TudiGongEntity pEntity) {
+    public @NotNull ResourceLocation getTextureLocation(@NotNull TudiGongEntity entity) {
         return ResourceLocation.fromNamespaceAndPath(TuDiGongMod.MOD_ID, "textures/entity/tudigong.png");
     }
 
     @Override
-    public void render(@NotNull TudiGongEntity tudiGongEntity, float entityYaw, float partialTicks, PoseStack poseStack, MultiBufferSource bufferSource, int p_115460_) {
+    public void render(@NotNull TudiGongEntity tudiGongEntity, float entityYaw, float partialTicks,
+                       PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
         poseStack.pushPose();
         int tickCount = tudiGongEntity.tickCount;
         int timeLeft = tudiGongEntity.getRemoveTimer();
         int max = tudiGongEntity.maxRemoveTime;
+        float gameTime = (tudiGongEntity.level().getGameTime() % 24000L) + partialTicks;
+        boolean sinking = tudiGongEntity.isMarkRemoved();
+        float visible = Mth.clamp((sinking ? timeLeft - partialTicks : tickCount + partialTicks) / max, 0.0F, 1.0F);
+        float eased = smoothStep(visible);
 
-        // 计算基础浮动高度
-        float floatingHeight = calculateFloatingHeight(tudiGongEntity, partialTicks) + 0.5F;
+        float floatingHeight = 0.7F + calculateFloatingHeight(tudiGongEntity, partialTicks);
+        poseStack.translate(0.0, Mth.lerp(eased, -1.55F, floatingHeight), 0.0);
+        poseStack.mulPose(Axis.YP.rotationDegrees((eased - 1.0F) * 360.0F));
+        poseStack.mulPose(Axis.YP.rotationDegrees(90.0F));
 
-        // 计算螺旋高度变化
-        float spiralHeight = tudiGongEntity.canInteract() ? 0 : getSpiralHeight(tickCount, max, timeLeft) - 2;
-
-        // 应用高度变换
-        poseStack.translate(0, 0.2 + floatingHeight + spiralHeight, 0);
-
-        if (!tudiGongEntity.canInteract()) {
-            // 根据高度变化添加旋转，实现螺旋效果
-            float rotationAngle = (tudiGongEntity.level().getGameTime() + partialTicks) * 10.0f;
-            poseStack.mulPose(Axis.YP.rotationDegrees(rotationAngle));
-        }
-
-        poseStack.mulPose(Axis.YP.rotationDegrees(90));
-
-        super.render(tudiGongEntity, entityYaw, partialTicks, poseStack, bufferSource, p_115460_);
+        // Render opaque entity first so depth buffer occludes the back half of the swirling vortex & clouds
+        super.render(tudiGongEntity, entityYaw, partialTicks, poseStack, bufferSource, packedLight);
         poseStack.popPose();
+
+        float idleBlend = smoothStep(Mth.clamp((visible - 0.68F) / 0.32F, 0.0F, 1.0F));
+        float effectBlend = smoothStep(Mth.clamp(visible / 0.18F, 0.0F, 1.0F)) * (1.0F - idleBlend);
+        if (idleBlend > 0.005F) {
+            SpiritMist.idleCloud(poseStack, bufferSource, gameTime, idleBlend);
+        }
+        if (effectBlend > 0.005F) {
+            SpiritMist.vortex(poseStack, bufferSource, visible, sinking, gameTime, effectBlend);
+        }
     }
 
-    private static float getSpiralHeight(int tickCount, int max, int timeLeft) {
-        float progress = (float) (timeLeft > 0 ? timeLeft : tickCount) / max;
-        return  2.0f * Mth.sin(progress * Mth.PI * 0.5f);
+    private static float smoothStep(float progress) {
+        return progress * progress * (3.0F - 2.0F * progress);
     }
 
     private float calculateFloatingHeight(TudiGongEntity entity, float partialTicks) {
-        final float SPEED = 0.1f;
-        final float BOBBING_SCALE = 0.05f;
-        float time = (entity.level().getGameTime() + partialTicks) * SPEED;
-        float entityPhase = entity.getId() * 0.1f;
-        return Mth.cos(time + entityPhase) * BOBBING_SCALE;
+        final float speed = 0.1F;
+        final float bobbingScale = 0.05F;
+        float time = (entity.level().getGameTime() + partialTicks) * speed;
+        float entityPhase = entity.getId() * 0.1F;
+        return Mth.cos(time + entityPhase) * bobbingScale;
     }
 }

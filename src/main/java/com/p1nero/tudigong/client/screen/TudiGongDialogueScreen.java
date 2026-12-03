@@ -1,192 +1,262 @@
 package com.p1nero.tudigong.client.screen;
 
+import com.p1nero.tudigong.ClientPreferences;
+import com.p1nero.tudigong.client.widget.TudiGongButton;
 import com.p1nero.tudigong.client.widget.TudiGongUiTheme;
 import com.p1nero.tudigong.network.TDGPacketHandler;
+import com.p1nero.tudigong.network.packet.client.OpenTudiGongDialoguePacket;
 import com.p1nero.tudigong.network.packet.server.HandleNpcInteractionPacket;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
-import org.jetbrains.annotations.NotNull;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Built-in replacement for Dialogue Lib's screen. Its defaults mirror the
- * existing p1nero_dl-client.toml: right-side options, no full background,
- * answer/option strips enabled, and a two-character typewriter step every
- * two ticks.
- */
 public final class TudiGongDialogueScreen extends Screen {
     private static final String PREFIX = "entity.tudigong.tudigong.tudigong.";
-    private static final int DIALOG_WIDTH = 300;
-    private static final int TYPEWRITER_SPEED = 1;
-    private static final int TYPEWRITER_INTERVAL = 1;
-    private static final boolean OPTION_IN_CENTER = false;
-    private static final boolean ENABLE_BACKGROUND = false;
-    private static final boolean ENABLE_ANSWER_BACKGROUND = true;
-    private static final boolean ENABLE_OPTION_BACKGROUND = true;
-
     private final int entityId;
     private final boolean fromHurt;
-    private final List<DialogueOptionButton> options = new ArrayList<>();
-    private String answerText = "";
-    private int visibleCharacters;
-    private int typewriterTimer;
-    private boolean answerComplete;
-    private boolean completed;
-    private float animationProgress;
-    private int answerX;
-    private int answerY;
-    private List<FormattedCharSequence> answerLines = List.of();
+    private final Component reply;
+    private final boolean found;
+    private final boolean canTeleport;
+    private final List<ChoiceSpec> choiceSpecs = new ArrayList<>();
+    private final List<TudiGongButton> choiceButtons = new ArrayList<>();
 
-    public TudiGongDialogueScreen(int entityId, boolean fromHurt) {
+    private int visible;
+    private int left;
+    private int bandTop;
+    private int speakerY;
+    private int ruleY;
+    private int textTop;
+    private int bottom;
+    private int panelWidth;
+    private String line = "";
+    private float openProgress;
+    private float choiceReveal;
+    private boolean handedOff;
+    private TudiGongButton settingsButton;
+
+    private record ChoiceSpec(Component label, Runnable action) {
+    }
+
+    public static void open(OpenTudiGongDialoguePacket packet) {
+        Minecraft client = Minecraft.getInstance();
+        if (packet.result() != null
+                && !(client.screen instanceof StructureSearchScreen structures && structures.isAwaitingReply(packet.entityId()))
+                && !(client.screen instanceof BiomeSearchScreen biomes && biomes.isAwaitingReply(packet.entityId()))) {
+            return;
+        }
+        client.setScreen(new TudiGongDialogueScreen(packet));
+    }
+
+    private TudiGongDialogueScreen(OpenTudiGongDialoguePacket packet) {
         super(Component.translatable("entity.tudigong.tudigong"));
-        this.entityId = entityId;
-        this.fromHurt = fromHurt;
+        this.entityId = packet.entityId();
+        this.fromHurt = packet.fromHurt();
+        this.reply = packet.result();
+        this.found = packet.found();
+        this.canTeleport = packet.canTeleport();
+        this.openProgress = this.reply != null ? 1.0F : 0.0F;
     }
 
     @Override
     protected void init() {
-        this.options.clear();
-        this.answerText = "[" + Component.translatable("entity.tudigong.tudigong").getString() + "]:\n"
-                + Component.translatable(PREFIX + (this.fromHurt ? "answer0" : "answer1")).getString();
-        this.visibleCharacters = 0;
-        this.typewriterTimer = 0;
-        this.answerComplete = false;
-        if (this.fromHurt) {
-            addOption("option0", 0);
+        this.choiceSpecs.clear();
+        this.choiceButtons.clear();
+        this.line = (this.reply == null ? Component.translatable(PREFIX + (fromHurt ? "answer0" : "answer1")) : this.reply).getString();
+
+        this.panelWidth = Math.min(410, this.width - 40);
+        this.left = (this.width - this.panelWidth) / 2;
+        int wrappedHeight = Math.max(26, this.font.split(Component.literal(this.line), this.panelWidth - 20).size()
+                * (this.font.lineHeight + 3));
+        this.bottom = this.height - 14;
+        this.textTop = this.bottom - 14 - wrappedHeight;
+        this.ruleY = this.textTop - 9;
+        this.speakerY = this.ruleY - 17;
+        this.bandTop = Math.max(this.height / 2, this.speakerY - 26);
+
+        // Gear settings icon button at top-right of dialogue header
+        this.settingsButton = PreferencesScreen.icon(this, this.left + this.panelWidth - 18, this.speakerY - 3);
+        this.addRenderableWidget(this.settingsButton);
+
+        if (this.reply != null) {
+            this.choiceSpecs.add(new ChoiceSpec(Component.translatable("gui.tudigong.continue"),
+                    () -> finish(this.found ? 3 : 0)));
+            if (this.canTeleport) {
+                this.choiceSpecs.add(new ChoiceSpec(Component.translatable("gui.tudigong.history.teleport"),
+                        () -> finish(HandleNpcInteractionPacket.TELEPORT)));
+            }
+        } else if (this.fromHurt) {
+            this.choiceSpecs.add(new ChoiceSpec(Component.translatable(PREFIX + "option0"), () -> finish(0)));
         } else {
-            addOption("option1", 10);
-            addOption("option2", 11);
-            addOption("option3", 3);
+            this.choiceSpecs.add(new ChoiceSpec(Component.translatable(PREFIX + "option1"), () -> search(true)));
+            this.choiceSpecs.add(new ChoiceSpec(Component.translatable(PREFIX + "option2"), () -> search(false)));
+            this.choiceSpecs.add(new ChoiceSpec(Component.translatable(PREFIX + "option3"), () -> finish(3)));
         }
-        updateAnswerLayout();
+
+        // Stack choice cards neatly at the UPPER-RIGHT above the dialogue panel
+        int maxTextW = 0;
+        for (ChoiceSpec spec : this.choiceSpecs) {
+            maxTextW = Math.max(maxTextW, this.font.width(spec.label()));
+        }
+        int cardW = Mth.clamp(maxTextW + 58, 146, Math.min(248, this.panelWidth - 12));
+        int cardH = 21;
+        int gap = 5;
+        int stackRight = this.left + this.panelWidth;
+        int count = this.choiceSpecs.size();
+        int stackTop = Math.max(12, this.speakerY - 14 - count * cardH - (count - 1) * gap);
+
+        for (int i = 0; i < count; i++) {
+            ChoiceSpec spec = this.choiceSpecs.get(i);
+            int y = stackTop + i * (cardH + gap);
+            TudiGongButton button = TudiGongButton.choice(stackRight - cardW, y, cardW, cardH,
+                    spec.label(), buttonWidget -> spec.action().run());
+            this.choiceButtons.add(this.addRenderableWidget(button));
+        }
+
+        refreshChoices();
     }
 
-    private void addOption(String key, int interactionId) {
-        DialogueOptionButton option = new DialogueOptionButton(
-                Component.translatable(PREFIX + key), button -> {
-                    if (interactionId == 10) {
-                        openSearch(true);
-                    } else if (interactionId == 11) {
-                        openSearch(false);
-                    } else {
-                        finish(interactionId);
-                    }
-                });
-        this.options.add(option);
-        this.addRenderableWidget(option);
+    private void refreshChoices() {
+        if (!ClientPreferences.TYPEWRITER.get()) {
+            this.visible = this.line.length();
+        }
+        boolean ready = this.visible >= this.line.length();
+        for (int i = 0; i < this.choiceButtons.size(); i++) {
+            TudiGongButton button = this.choiceButtons.get(i);
+            if (ready) {
+                float staggered = Mth.clamp(this.choiceReveal * 1.4F - i * 0.18F, 0.0F, 1.0F);
+                float alpha = TudiGongUiTheme.easeOut(staggered);
+                button.visible = alpha >= 0.02F;
+                button.setAlpha(alpha);
+            } else {
+                button.visible = false;
+                button.setAlpha(0.0F);
+            }
+        }
     }
 
     @Override
     public void tick() {
-        super.tick();
-        this.animationProgress = Math.min(1.0F, this.animationProgress + 0.1F);
-        if (this.answerComplete) {
-            return;
+        this.openProgress = Math.min(1.0F, this.openProgress + 0.14F);
+        if (this.visible < this.line.length()) {
+            this.visible = this.line.offsetByCodePoints(this.visible, 1);
+            if (this.visible < this.line.length()) {
+                // Smooth crisp pacing (2 codepoints per tick feels natural for both Chinese & English)
+                this.visible = this.line.offsetByCodePoints(this.visible, 1);
+            }
+        } else {
+            this.choiceReveal = Math.min(1.0F, this.choiceReveal + 0.18F);
         }
-        if (this.typewriterTimer > 0) {
-            this.typewriterTimer--;
-            return;
-        }
-        this.visibleCharacters = Math.min(this.answerText.length(), this.visibleCharacters + TYPEWRITER_SPEED);
-        this.typewriterTimer = TYPEWRITER_INTERVAL;
-        this.answerComplete = this.visibleCharacters >= this.answerText.length();
-        updateAnswerLayout();
-    }
-
-    private void updateAnswerLayout() {
-        String visible = this.answerText.substring(0, Math.min(this.visibleCharacters, this.answerText.length()));
-        this.answerLines = this.font.split(Component.literal(visible), DIALOG_WIDTH);
-        int maxWidth = 0;
-        for (FormattedCharSequence line : this.answerLines) {
-            maxWidth = Math.max(maxWidth, this.font.width(line));
-        }
-        this.answerX = this.width / 2 - maxWidth / 2;
-        this.answerY = (int) (this.height / 2.0F * 1.4F);
-
-        int optionX = OPTION_IN_CENTER ? this.width / 2 : this.width / 2 + this.width / 6;
-        int optionY = this.answerY - this.options.size() * 12;
-        for (int i = 0; i < this.options.size(); i++) {
-            DialogueOptionButton option = this.options.get(i);
-            option.setX(OPTION_IN_CENTER ? optionX - option.getWidth() / 2 : optionX);
-            option.setY(optionY + i * 12);
-        }
+        refreshChoices();
     }
 
     @Override
-    public void render(@NotNull GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        float progress = Mth.clamp(this.animationProgress + partialTick * 0.1F, 0.0F, 1.0F);
-        if (ENABLE_BACKGROUND) {
-            renderDialogueBackground(graphics, progress);
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        float progress = Mth.clamp(this.openProgress + partialTick * 0.12F, 0.0F, 1.0F);
+        float eased = TudiGongUiTheme.easeOut(progress);
+        int slideY = Math.round((1.0F - eased) * 8.0F);
+        boolean dark = TudiGongUiTheme.isDark();
+
+        // Full-width ink-wash atmospheric lower veil (no framed box or wooden rollers)
+        TudiGongUiTheme.drawDialogueVeil(g, this.width, this.height, this.bandTop + slideY, progress);
+
+        if (this.settingsButton != null) {
+            this.settingsButton.setY(this.speakerY - 3 + slideY);
+            this.settingsButton.setAlpha(eased);
         }
 
-        int lineY = this.answerY;
-        for (FormattedCharSequence line : this.answerLines) {
-            int lineWidth = this.font.width(line);
-            int lineX = this.width / 2 - lineWidth / 2;
-            if (ENABLE_ANSWER_BACKGROUND) {
-                graphics.fillGradient(lineX - 3, lineY - 2, lineX + lineWidth + 3, lineY + 10,
-                        0x66000000, 0x66000000);
-            }
-            graphics.drawString(this.font, line, lineX + 1, lineY + 1, TudiGongUiTheme.INK, false);
-            lineY += 12;
+        // Floating speaker name (no red seal, no subtitle)
+        int nameColor = TudiGongUiTheme.withAlpha(dark ? TudiGongUiTheme.goldBright() : TudiGongUiTheme.inkPrimary(), eased);
+        g.pose().pushPose();
+        g.pose().translate(this.left, this.speakerY + slideY, 0.0F);
+        g.pose().scale(1.22F, 1.22F, 1.0F);
+        g.drawString(this.font, this.title, 0, 0, nameColor, dark);
+        g.pose().popPose();
+
+        // Delicate gilded hairline rule with diamond finial
+        TudiGongUiTheme.drawDialogueRule(g, this.left, this.left + this.panelWidth, this.ruleY + slideY, progress);
+
+        // Dialogue text with warm parchment ink
+        int row = this.textTop + slideY;
+        String shown = this.line.substring(0, Math.min(this.visible, this.line.length()));
+        int textCol = TudiGongUiTheme.withAlpha(TudiGongUiTheme.inkPrimary(), eased);
+        for (FormattedCharSequence seq : this.font.split(Component.literal(shown), this.panelWidth - 20)) {
+            g.drawString(this.font, seq, this.left, row, textCol, dark);
+            row += this.font.lineHeight + 3;
         }
 
-        for (DialogueOptionButton option : this.options) {
-            option.visible = this.answerComplete;
-        }
-        super.render(graphics, mouseX, mouseY, partialTick);
-    }
+        // Subtle bottom-right animated prompt indicator
+        float bob = Mth.sin((Util.getMillis() % 1400L) * Mth.TWO_PI / 1400.0F) * 1.5F;
+        String hint = this.visible < this.line.length() ? "▸" : "▾";
+        g.drawString(this.font, hint, this.left + this.panelWidth - 10, this.bottom - 10 + slideY + Math.round(bob),
+                TudiGongUiTheme.withAlpha(TudiGongUiTheme.goldBright(), eased * 0.88F), false);
 
-    private void renderDialogueBackground(GuiGraphics graphics, float progress) {
-        int posY = this.answerY - 5;
-        int gradientHeight = Math.max(1, this.height - posY);
-        for (int i = 0; i < gradientHeight; i++) {
-            float curve = (float) i / gradientHeight;
-            int alpha = (int) (0xA0 * (1.0F - curve * curve) * progress);
-            if (alpha > 0) {
-                int currentY = this.height - i;
-                graphics.fill(0, currentY, this.width, currentY + 1, alpha << 24);
-            }
-        }
+        super.render(g, mouseX, mouseY, partialTick);
     }
 
     @Override
-    public void renderBackground(GuiGraphics p_283688_, int p_296369_, int p_296477_, float p_294317_) {
+    public boolean mouseClicked(double x, double y, int button) {
+        if (super.mouseClicked(x, y, button)) {
+            return true;
+        }
+        if (button == 0 && this.visible < this.line.length()) {
+            this.visible = this.line.length();
+            this.choiceReveal = 0.55F;
+            refreshChoices();
+            return true;
+        }
+        return false;
     }
 
-    private void openSearch(boolean structure) {
-        this.completed = true;
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_SPACE || keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+            if (this.visible < this.line.length()) {
+                this.visible = this.line.length();
+                this.choiceReveal = 0.65F;
+                refreshChoices();
+                return true;
+            }
+            if (this.choiceSpecs.size() == 1) {
+                this.choiceSpecs.get(0).action().run();
+                return true;
+            }
+        }
+        if (this.visible >= this.line.length()) {
+            int idx = -1;
+            if (keyCode == GLFW.GLFW_KEY_1 || keyCode == GLFW.GLFW_KEY_KP_1) idx = 0;
+            else if (keyCode == GLFW.GLFW_KEY_2 || keyCode == GLFW.GLFW_KEY_KP_2) idx = 1;
+            else if (keyCode == GLFW.GLFW_KEY_3 || keyCode == GLFW.GLFW_KEY_KP_3) idx = 2;
+            if (idx >= 0 && idx < this.choiceSpecs.size()) {
+                this.choiceSpecs.get(idx).action().run();
+                return true;
+            }
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    private void search(boolean structure) {
+        this.handedOff = true;
         TDGPacketHandler.sendToServer(new HandleNpcInteractionPacket(this.entityId, 2));
         this.minecraft.setScreen(structure ? new StructureSearchScreen(this.entityId) : new BiomeSearchScreen(this.entityId));
     }
 
-    private void finish(int interactionId) {
-        this.completed = true;
-        TDGPacketHandler.sendToServer(new HandleNpcInteractionPacket(this.entityId, interactionId));
-        this.minecraft.setScreen(null);
-    }
-
-    @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (!this.answerComplete) {
-            this.visibleCharacters = this.answerText.length();
-            this.answerComplete = true;
-            updateAnswerLayout();
-            return true;
-        }
-        return super.mouseClicked(mouseX, mouseY, button);
+    private void finish(int code) {
+        this.handedOff = true;
+        TDGPacketHandler.sendToServer(new HandleNpcInteractionPacket(this.entityId, code));
+        super.onClose();
     }
 
     @Override
     public void onClose() {
-        if (!this.completed) {
+        if (!this.handedOff) {
             TDGPacketHandler.sendToServer(new HandleNpcInteractionPacket(this.entityId, 0));
         }
         super.onClose();
@@ -197,24 +267,11 @@ public final class TudiGongDialogueScreen extends Screen {
         return false;
     }
 
-    private static final class DialogueOptionButton extends Button {
-        private DialogueOptionButton(Component message, OnPress onPress) {
-            super(Button.builder(message, onPress).pos(0, 0).size(1, 12).createNarration(DEFAULT_NARRATION));
-            this.width = Minecraft.getInstance().font.width(message) + 8;
-            this.height = 12;
-        }
+    @Override
+    public void renderBackground(GuiGraphics g, int x, int y, float tick) {
+    }
 
-        @Override
-        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            if (ENABLE_OPTION_BACKGROUND || this.isHoveredOrFocused()) {
-                graphics.fillGradient(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height,
-                        0x66000000, 0x66000000);
-            }
-            graphics.drawString(Minecraft.getInstance().font, this.getMessage(), this.getX() + 3, this.getY() + 2,
-                    TudiGongUiTheme.INK, false);
-            if (this.isHoveredOrFocused()) {
-                graphics.renderOutline(this.getX(), this.getY(), this.width, this.height, TudiGongUiTheme.GOLD);
-            }
-        }
+    @Override
+    protected void renderBlurredBackground(float partialTick) {
     }
 }

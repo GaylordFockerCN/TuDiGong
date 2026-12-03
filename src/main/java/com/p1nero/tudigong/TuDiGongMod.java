@@ -20,7 +20,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -80,6 +79,7 @@ public class TuDiGongMod {
         NeoForge.EVENT_BUS.addListener(this::onBlockChange);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         modEventBus.addListener(this::onDatapackLoad);
+        modContainer.registerConfig(ModConfig.Type.CLIENT, ClientPreferences.SPEC);
         modContainer.registerConfig(ModConfig.Type.COMMON, TDGConfig.SPEC);
     }
 
@@ -100,7 +100,7 @@ public class TuDiGongMod {
                 TudiGongEntity tudiGongEntity = TDGEntities.TU_DI_GONG.get().spawn(serverPlayer.serverLevel(), serverPlayer.getOnPos().above(1), MobSpawnType.MOB_SUMMONED);
                 if(tudiGongEntity != null) {
                     finishAdvancement(TuDiGongMod.MOD_ID + ":sincerity", serverPlayer);
-                    serverPlayer.displayClientMessage(ComponentUtils.wrapInSquareBrackets(tudiGongEntity.getDisplayName()).append(": ").append(Component.translatable("entity.tudigong.tudigong.tudigong.answer1")), false);
+                    tudiGongEntity.greetSummoner(serverPlayer);
                 }
             }
         }

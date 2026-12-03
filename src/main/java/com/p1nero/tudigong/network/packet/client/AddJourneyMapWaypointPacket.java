@@ -37,7 +37,7 @@ public record AddJourneyMapWaypointPacket(String name, BlockPos pos, int color) 
 
     @Override
     public void execute(@Nullable Player playerEntity) {
-        if (Minecraft.getInstance().player != null && Minecraft.getInstance().level != null) {
+        if (com.p1nero.tudigong.ClientPreferences.JOURNEY.get() && Minecraft.getInstance().player != null && Minecraft.getInstance().level != null) {
             JourneyMapCompat.createNewWaypoint(name, color, pos, Minecraft.getInstance().level.dimension());
         }
     }

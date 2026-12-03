@@ -37,9 +37,5 @@ public final class LookAtConversingPlayerGoal extends LookAtPlayerGoal {
         this.npc.getNavigation().stop();
     }
 
-    @Override
-    public void stop() {
-        super.stop();
-        this.npc.setConversingPlayer(null);
-    }
+
 }

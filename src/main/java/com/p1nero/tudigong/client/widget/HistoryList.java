@@ -9,7 +9,6 @@ import com.p1nero.tudigong.util.TextUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.ObjectSelectionList;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.StringUtil;
@@ -70,8 +69,10 @@ public class HistoryList extends ObjectSelectionList<HistoryList.Entry> {
 
     @Override
     protected void renderListBackground(@NotNull GuiGraphics graphics) {
-        graphics.fill(this.getX(), this.getY(), this.getRight(), this.getBottom(), 0xC812100F);
-        TudiGongUiTheme.drawBorder(graphics, this.getX(), this.getY(), this.getRight(), this.getBottom(), TudiGongUiTheme.GOLD_MUTED);
+        graphics.fillGradient(this.getX(), this.getY(), this.getRight(), this.getBottom(),
+                TudiGongUiTheme.listBgTop(), TudiGongUiTheme.listBgBot());
+        TudiGongUiTheme.drawBorder(graphics, this.getX(), this.getY(), this.getRight(), this.getBottom(),
+                TudiGongUiTheme.goldHairline());
     }
 
     @Override
@@ -95,9 +96,10 @@ public class HistoryList extends ObjectSelectionList<HistoryList.Entry> {
         int thumbHeight = Mth.clamp((int) ((float) (viewportHeight * viewportHeight) / this.getMaxPosition()),
                 24, viewportHeight - 8);
         int thumbTop = (int) this.getScrollAmount() * (viewportHeight - thumbHeight) / maxScroll + this.getY();
-        graphics.fill(scrollbarX, this.getY(), scrollbarX + 6, this.getBottom(), 0xFF171310);
-        graphics.fill(scrollbarX + 1, thumbTop, scrollbarX + 5, thumbTop + thumbHeight, TudiGongUiTheme.GOLD_MUTED);
-        graphics.fill(scrollbarX + 2, thumbTop + 1, scrollbarX + 4, thumbTop + thumbHeight - 1, TudiGongUiTheme.GOLD);
+        boolean dark = TudiGongUiTheme.isDark();
+        graphics.fill(scrollbarX + 1, this.getY(), scrollbarX + 5, this.getBottom(), dark ? 0x16FFF0C8 : 0x1A40301C);
+        graphics.fill(scrollbarX + 1, thumbTop, scrollbarX + 5, thumbTop + thumbHeight, TudiGongUiTheme.goldDim());
+        graphics.fill(scrollbarX + 2, thumbTop + 1, scrollbarX + 4, thumbTop + thumbHeight - 1, TudiGongUiTheme.gold());
     }
 
     @Override
@@ -116,22 +118,18 @@ public class HistoryList extends ObjectSelectionList<HistoryList.Entry> {
             this.parentList = parentList;
             this.historyEntry = historyEntry;
             this.minecraft = Minecraft.getInstance();
-            this.deleteButton = new TudiGongButton(0, 0, 22, 20, Component.literal("x"), button -> {
+            this.deleteButton = TudiGongButton.icon(0, 0, 19, Component.literal("×"), button -> {
                 SearchHistoryManager.remove(historyEntry);
                 this.parentList.filter(this.parentList.currentFilter);
             });
-            this.teleportButton = new TudiGongButton(0, 0, 42, 20,
+            this.teleportButton = TudiGongButton.primary(0, 0, 44, 19,
                     Component.translatable("gui.tudigong.history.teleport"), button -> {
                 if (historyEntry.position() != null && historyEntry.dimension() != null) {
                     TDGPacketHandler.sendToServer(new TeleportToServerPacket(historyEntry.position(), historyEntry.dimension()));
                 }
             });
-            this.teleportButton.visible = historyEntry.position() != null && historyEntry.dimension() != null;
-            boolean canTeleport = this.minecraft.player != null && this.minecraft.player.hasPermissions(2);
-            this.teleportButton.active = canTeleport;
-            if (!canTeleport) {
-                this.teleportButton.setTooltip(Tooltip.create(Component.translatable("error.tudigong.teleport_permission")));
-            }
+            this.teleportButton.visible = historyEntry.position() != null && historyEntry.dimension() != null
+                    && this.minecraft.player != null && this.minecraft.player.hasPermissions(2);
             boolean isStructure = historyEntry.type().getString().equalsIgnoreCase(
                     Component.translatable("history.tudigong.type.structure").getString());
             this.icon = new ItemStack(isStructure ? Items.COMPASS : Items.GRASS_BLOCK);
@@ -140,10 +138,18 @@ public class HistoryList extends ObjectSelectionList<HistoryList.Entry> {
         @Override
         public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
                            int mouseX, int mouseY, boolean isMouseOver, float partialTicks) {
-            int background = isMouseOver ? 0xB43A2A21 : (index & 1) == 0 ? 0x781D1916 : 0x70241E19;
-            graphics.fill(left, top, left + width, top + height, background);
+            boolean dark = TudiGongUiTheme.isDark();
+            int rowTop = top + 1;
+            int rowBottom = top + height - 1;
+            int bgTop = isMouseOver ? TudiGongUiTheme.cardHoverTop()
+                    : (index & 1) == 0 ? TudiGongUiTheme.cardBgEven() : TudiGongUiTheme.cardBgOdd();
+            int bgBot = isMouseOver ? TudiGongUiTheme.cardHoverBot()
+                    : (index & 1) == 0 ? TudiGongUiTheme.cardBgEven() : TudiGongUiTheme.cardBgOdd();
+            graphics.fillGradient(left, rowTop, left + width, rowBottom, bgTop, bgBot);
+            TudiGongUiTheme.drawBorder(graphics, left, rowTop, left + width, rowBottom,
+                    isMouseOver ? TudiGongUiTheme.goldDim() : TudiGongUiTheme.goldHairline());
             if (isMouseOver) {
-                graphics.fill(left, top, left + 2, top + height, TudiGongUiTheme.GOLD_MUTED);
+                graphics.fill(left, rowTop, left + 2, rowBottom, TudiGongUiTheme.gold());
             }
             graphics.renderFakeItem(this.icon, left + 8, top + 15);
 
@@ -151,7 +157,8 @@ public class HistoryList extends ObjectSelectionList<HistoryList.Entry> {
             int availableTextWidth = Math.max(30, width - 42 - buttonsWidth);
             String translatedName = TextUtil.tryToGetName(this.historyEntry.searchTerm());
             translatedName = this.minecraft.font.plainSubstrByWidth(translatedName, availableTextWidth);
-            graphics.drawString(this.minecraft.font, translatedName, left + 34, top + 7, TudiGongUiTheme.INK, false);
+            graphics.drawString(this.minecraft.font, translatedName, left + 34, top + 7,
+                    TudiGongUiTheme.inkPrimary(), dark);
 
             String position = Component.translatable("gui.tudigong.history.pos_na").getString();
             if (this.historyEntry.position() != null) {
@@ -163,10 +170,12 @@ public class HistoryList extends ObjectSelectionList<HistoryList.Entry> {
                 }
             }
             position = this.minecraft.font.plainSubstrByWidth(position, availableTextWidth);
-            graphics.drawString(this.minecraft.font, position, left + 34, top + 20, 0xFF8FC28A, false);
+            graphics.drawString(this.minecraft.font, position, left + 34, top + 20,
+                    TudiGongUiTheme.jade(), false);
 
             String timestamp = new SimpleDateFormat("yy/MM/dd HH:mm").format(new Date(this.historyEntry.timestamp()));
-            graphics.drawString(this.minecraft.font, timestamp, left + 34, top + 33, 0xFF8D857B, false);
+            graphics.drawString(this.minecraft.font, timestamp, left + 34, top + 33,
+                    TudiGongUiTheme.inkMuted(), false);
 
             this.deleteButton.setX(left + width - this.deleteButton.getWidth() - 5);
             this.deleteButton.setY(top + (height - this.deleteButton.getHeight()) / 2);

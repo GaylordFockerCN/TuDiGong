@@ -6,7 +6,6 @@ import com.p1nero.tudigong.entity.TDGEntities;
 import com.p1nero.tudigong.entity.TudiGongEntity;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
@@ -20,7 +19,6 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -31,18 +29,20 @@ public class TuDiCommandSpellItem extends Item {
 
     @Override
     public @NotNull InteractionResult useOn(@NotNull UseOnContext context) {
-        if(context.getLevel() instanceof ServerLevel serverLevel) {
+        if (context.getLevel() instanceof ServerLevel serverLevel && context.getPlayer() instanceof ServerPlayer player
+                && serverLevel.getBlockState(context.getClickedPos()).is(BlockTags.DIRT)) {
             Vec3 center = context.getClickedPos().getCenter();
-            if(serverLevel.getBlockState(context.getClickedPos()).is(BlockTags.DIRT) &&
-                    serverLevel.getEntitiesOfClass(TudiGongEntity.class, (new AABB(center, center)).inflate(10)).isEmpty()) {
-                TudiGongEntity tudiGongEntity = TDGEntities.TU_DI_GONG.get().spawn(serverLevel, context.getClickedPos().above(1), MobSpawnType.MOB_SUMMONED);
-                if(context.getPlayer() != null && tudiGongEntity != null) {
-                    context.getPlayer().displayClientMessage(ComponentUtils.wrapInSquareBrackets(context.getPlayer().getDisplayName()).append(": ").append(Component.translatable("tip.tudigong.summon")), false);
-                    context.getPlayer().displayClientMessage(ComponentUtils.wrapInSquareBrackets(tudiGongEntity.getDisplayName()).append(": ").append(Component.translatable("entity.tudigong.tudigong.tudigong.answer1")), false);
-                    context.getPlayer().getCooldowns().addCooldown(context.getItemInHand().getItem(), TDGConfig.SPELL_COOLDOWN.get());
-                    context.getItemInHand().shrink(1);
-                    TuDiGongMod.finishAdvancement(TuDiGongMod.MOD_ID + ":sincerity", (ServerPlayer) context.getPlayer());
-                }
+            if (!serverLevel.getEntitiesOfClass(TudiGongEntity.class, new AABB(center, center).inflate(10)).isEmpty()) {
+                player.displayClientMessage(Component.translatable("tip.tudigong.summon.nearby"), true);
+                return InteractionResult.CONSUME;
+            }
+            TudiGongEntity tudiGongEntity = TDGEntities.TU_DI_GONG.get().spawn(serverLevel, context.getClickedPos().above(1), MobSpawnType.MOB_SUMMONED);
+            if (tudiGongEntity != null) {
+                player.displayClientMessage(Component.translatable("tip.tudigong.summon"), true);
+                tudiGongEntity.greetSummoner(player);
+                player.getCooldowns().addCooldown(context.getItemInHand().getItem(), TDGConfig.SPELL_COOLDOWN.get());
+                context.getItemInHand().shrink(1);
+                TuDiGongMod.finishAdvancement(TuDiGongMod.MOD_ID + ":sincerity", player);
             }
         }
         return InteractionResult.sidedSuccess(context.getLevel().isClientSide);

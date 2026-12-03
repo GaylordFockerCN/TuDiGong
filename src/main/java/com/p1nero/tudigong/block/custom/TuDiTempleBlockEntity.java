@@ -7,7 +7,6 @@ import com.p1nero.tudigong.entity.TDGEntities;
 import com.p1nero.tudigong.entity.TudiGongEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -65,7 +64,7 @@ public class TuDiTempleBlockEntity extends BlockEntity {
                             if(tudiGongEntity != null) {
                                 tudiGongEntity.setHomePos(pPos);
                                 tudiGongEntity.setYRot(this.getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite().toYRot());
-                                serverPlayer.displayClientMessage(ComponentUtils.wrapInSquareBrackets(tudiGongEntity.getDisplayName()).append(": ").append(Component.translatable("entity.tudigong.tudigong.tudigong.answer1")), false);
+                                tudiGongEntity.greetSummoner(serverPlayer);
                                 TuDiGongMod.finishAdvancement(TuDiGongMod.MOD_ID + ":sincerity", serverPlayer);
                                 TDGConfig.GUIDE_MODE.set(false);
                             }

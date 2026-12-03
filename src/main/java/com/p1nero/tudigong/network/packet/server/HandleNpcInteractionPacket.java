@@ -13,6 +13,7 @@ import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.Nullable;
 
 public record HandleNpcInteractionPacket(int entityId, int interactionId) implements BasePacket {
+    public static final int TELEPORT = 4;
     public static final CustomPacketPayload.Type<HandleNpcInteractionPacket> TYPE = new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("tudigong", "handle_npc_interaction"));
     public static final StreamCodec<RegistryFriendlyByteBuf, HandleNpcInteractionPacket> STREAM_CODEC = BasePacket.codec(HandleNpcInteractionPacket::decode);
 
@@ -34,9 +35,6 @@ public record HandleNpcInteractionPacket(int entityId, int interactionId) implem
         Entity entity = serverPlayer.level().getEntity(this.entityId);
         if (entity instanceof TudiGongEntity tudiGong) {
             tudiGong.handleNpcInteraction(serverPlayer, this.interactionId);
-            if (this.interactionId == 0) {
-                tudiGong.setConversingPlayer(null);
-            }
         }
     }
 

@@ -5,14 +5,10 @@ import com.p1nero.tudigong.util.BiomeUtil;
 import com.p1nero.tudigong.util.StructureUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -50,32 +46,11 @@ public class GeomancyTalismanItem extends Item {
         return stack;
     }
 
-    @Override
-    public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
-        if (!(entity instanceof Player player) || level.isClientSide || (!selected && player.getOffhandItem() != stack)) {
-            return;
-        }
-        if (!(level instanceof ServerLevel serverLevel) || level.getGameTime() % 6 != 0) {
-            return;
-        }
+    public static Vec3 target(ItemStack stack, Level level) {
+        if (!(stack.getItem() instanceof GeomancyTalismanItem)) return null;
         CompoundTag tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).getUnsafe();
-        if (!tag.contains(TARGET_X) || !tag.contains(TARGET_DIMENSION)) {
-            return;
-        }
-        ResourceKey<Level> dimension = ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
-                net.minecraft.resources.ResourceLocation.parse(tag.getString(TARGET_DIMENSION)));
-        if (!player.level().dimension().equals(dimension)) {
-            return;
-        }
-        Vec3 target = new Vec3(tag.getInt(TARGET_X) + 0.5, tag.getInt(TARGET_Y) + 0.5, tag.getInt(TARGET_Z) + 0.5);
-        Vec3 offset = target.subtract(player.getEyePosition());
-        if (offset.lengthSqr() < 1.0) {
-            return;
-        }
-        Vec3 direction = offset.normalize();
-        double trailDistance = 1.05 + (level.getGameTime() % 18 / 6) * 0.42;
-        Vec3 origin = player.getEyePosition().add(direction.scale(trailDistance));
-        serverLevel.sendParticles(ParticleTypes.END_ROD, origin.x, origin.y, origin.z, 1, 0.015, 0.015, 0.015, 0.01);
+        if (!tag.contains(TARGET_X) || !level.dimension().location().toString().equals(tag.getString(TARGET_DIMENSION))) return null;
+        return new Vec3(tag.getInt(TARGET_X) + 0.5, tag.getInt(TARGET_Y) + 0.5, tag.getInt(TARGET_Z) + 0.5);
     }
 
     @Override

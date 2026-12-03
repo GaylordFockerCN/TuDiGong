@@ -5,15 +5,14 @@ import com.p1nero.tudigong.client.widget.TudiGongButton;
 import com.p1nero.tudigong.client.widget.TudiGongEditBox;
 import com.p1nero.tudigong.client.widget.TudiGongUiTheme;
 import com.p1nero.tudigong.network.TDGPacketHandler;
-import com.p1nero.tudigong.network.packet.server.HandleSearchPacket;
 import com.p1nero.tudigong.network.packet.server.HandleNpcInteractionPacket;
+import com.p1nero.tudigong.network.packet.server.HandleSearchPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.lwjgl.glfw.GLFW;
@@ -33,15 +32,15 @@ public class BiomeSearchScreen extends Screen {
     private final int tudigongId;
     private EditBox searchBox;
     private ResourceList resourceList;
-    private TudiGongButton searchButton;
-    private boolean found;
+    private boolean awaitingReply;
     private long observedDataVersion = -1;
     private int resultCount;
-    private float animationProgress;
     private int panelLeft;
     private int panelTop;
     private int panelRight;
     private int panelBottom;
+    private int layoutWidth;
+    private int layoutHeight;
 
     public BiomeSearchScreen(int tudigongId) {
         super(Component.translatable("gui.tudigong.search.biome_title"));
@@ -55,34 +54,50 @@ public class BiomeSearchScreen extends Screen {
     @Override
     protected void init() {
         super.init();
+        this.layoutWidth = this.width;
+        this.layoutHeight = this.height;
         String previousQuery = this.searchBox == null ? "" : this.searchBox.getValue();
-        int panelWidth = Math.min(410, this.width - 24);
+        int panelWidth = Math.min(436, this.width - 36);
         this.panelLeft = (this.width - panelWidth) / 2;
         this.panelRight = this.panelLeft + panelWidth;
-        this.panelTop = 12;
-        this.panelBottom = this.height - 12;
-        int contentLeft = this.panelLeft + 12;
-        int contentWidth = panelWidth - 24;
-        int buttonWidth = 82;
-        int fieldTop = this.panelTop + 31;
+        this.panelTop = 14;
+        this.panelBottom = this.height - 14;
+
+        int contentLeft = this.panelLeft + 16;
+        int contentWidth = panelWidth - 32;
+        int fieldTop = this.panelTop + 34;
         int listTop = fieldTop + 27;
         int listBottom = this.panelBottom - 34;
 
-        this.searchBox = new TudiGongEditBox(this.font, contentLeft, fieldTop, contentWidth - buttonWidth - 6, 21,
+        Component structTab = Component.translatable("gui.tudigong.tab.structure");
+        Component biomeTab = Component.translatable("gui.tudigong.tab.biome");
+        int tabW = Math.max(42, Math.max(this.font.width(structTab), this.font.width(biomeTab)) + 12);
+        int tabRight = this.panelRight - 16;
+        int tabY = this.panelTop + 8;
+        this.addRenderableWidget(TudiGongButton.tab(tabRight - tabW * 2, tabY, tabW, 15,
+                structTab, false, b -> {
+                    this.minecraft.setScreen(new StructureSearchScreen(this.tudigongId));
+                }));
+        this.addRenderableWidget(TudiGongButton.tab(tabRight - tabW, tabY, tabW, 15,
+                biomeTab, true, b -> {}));
+
+        this.searchBox = new TudiGongEditBox(this.font, contentLeft, fieldTop, contentWidth, 22,
                 Component.translatable("gui.tudigong.search.placeholder"));
         this.searchBox.setMaxLength(32500);
         this.searchBox.setValue(previousQuery);
         this.addRenderableWidget(this.searchBox);
-        this.searchButton = new TudiGongButton(contentLeft + contentWidth - buttonWidth, fieldTop, buttonWidth, 21,
-                Component.translatable("button.tudigong.ask"), this::onSearchButtonPressed);
-        this.addRenderableWidget(this.searchButton);
-        this.addRenderableWidget(new TudiGongButton(contentLeft, this.panelBottom - 27, 86, 19,
+
+        this.addRenderableWidget(TudiGongButton.secondary(contentLeft, this.panelBottom - 27, 74, 18,
                 Component.translatable("gui.tudigong.history.button"),
                 button -> this.minecraft.setScreen(new HistoryScreen(this))));
 
-        this.resourceList = new ResourceList(Minecraft.getInstance(), contentWidth, this.height, listTop, listBottom, 32,
+        this.addRenderableWidget(PreferencesScreen.icon(this, this.panelRight - 16 - 18, this.panelBottom - 27));
+
+        this.resourceList = new ResourceList(Minecraft.getInstance(), contentWidth, this.height, listTop, listBottom, 34,
                 BIOME_NAME_MAP, this.searchBox, null, BIOME_MOD_IDS, null, BIOME_DIMENSIONS, null, null,
-                count -> this.resultCount = count);
+                count -> this.resultCount = count,
+                id -> this.minecraft.setScreen(new PreviewScreen(this, this.tudigongId, id, false, BIOME_NAME_MAP.get(id))),
+                id -> submitSearch(id.toString()));
         this.resourceList.setX(contentLeft);
         this.addRenderableWidget(this.resourceList);
         this.searchBox.setResponder(this.resourceList::refresh);
@@ -92,9 +107,15 @@ public class BiomeSearchScreen extends Screen {
     }
 
     @Override
+    protected void repositionElements() {
+        if (this.searchBox == null || this.width != this.layoutWidth || this.height != this.layoutHeight) {
+            super.repositionElements();
+        }
+    }
+
+    @Override
     public void tick() {
         super.tick();
-        this.animationProgress = Math.min(1.0F, this.animationProgress + 0.1F);
         if (this.observedDataVersion != dataVersion && this.resourceList != null) {
             this.observedDataVersion = dataVersion;
             this.resourceList.refresh(this.searchBox.getValue(), true);
@@ -102,37 +123,57 @@ public class BiomeSearchScreen extends Screen {
     }
 
     @Override
+    public void renderBackground(GuiGraphics graphics, int x, int y, float tick) {
+    }
+
+    @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        float progress = Mth.clamp(this.animationProgress + partialTick * 0.1F, 0.0F, 1.0F);
-        TudiGongUiTheme.renderBackdrop(graphics, this.width, this.height, this.panelLeft, this.panelTop, this.panelRight, this.panelBottom, progress);
-        graphics.drawCenteredString(this.font, this.title, this.width / 2, this.panelTop + 15, TudiGongUiTheme.INK);
-        graphics.drawCenteredString(this.font, Component.translatable("gui.tudigong.search.result_count", this.resultCount),
-                this.width / 2, this.panelBottom - 23, 0xFFB7A278);
+        float progress = 1.0F;
+        TudiGongUiTheme.drawBackdropDim(graphics, this.width, this.height, progress);
+        TudiGongUiTheme.drawScrollPanel(graphics, this.panelLeft, this.panelTop, this.panelRight, this.panelBottom, progress);
+        TudiGongUiTheme.drawTitle(graphics, this.font, this.panelLeft + 16, this.panelTop + 11, this.title, progress);
+        TudiGongUiTheme.drawDivider(graphics, this.panelLeft + 16, this.panelRight - 16, this.panelTop + 27, progress);
+
+        Component countText = this.awaitingReply ? Component.translatable("gui.tudigong.search.working")
+                : Component.translatable("gui.tudigong.search.result_count", this.resultCount);
+        int countX = (this.width - this.font.width(countText)) / 2;
+        graphics.drawString(this.font, countText, countX, this.panelBottom - 22, TudiGongUiTheme.inkMuted(), false);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
-    private void onSearchButtonPressed(net.minecraft.client.gui.components.Button button) {
-        String searchString = this.searchBox.getValue().trim();
-        if (searchString.isEmpty()) {
+    private void submitSearch(String searchString) {
+        if (this.awaitingReply || searchString.isEmpty()) {
             return;
         }
-        ResourceLocation selected = this.resourceList.getSelectedResourceIdForCurrentInput();
-        String searchToSend = selected == null ? searchString : selected.toString();
-        TDGPacketHandler.sendToServer(new HandleSearchPacket(this.tudigongId, searchToSend, false));
-        this.found = true;
-        this.onClose();
+        this.awaitingReply = true;
+        TDGPacketHandler.sendToServer(new HandleSearchPacket(this.tudigongId, searchString, false));
+    }
+
+    boolean isAwaitingReply(int entityId) {
+        return this.awaitingReply && this.tudigongId == entityId;
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        return this.awaitingReply || super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean charTyped(char character, int modifiers) {
+        return this.awaitingReply || super.charTyped(character, modifiers);
     }
 
     @Override
     public void onClose() {
         super.onClose();
-        if (!this.found) {
-            TDGPacketHandler.sendToServer(new HandleNpcInteractionPacket(this.tudigongId, 0));
-        }
+        TDGPacketHandler.sendToServer(new HandleNpcInteractionPacket(this.tudigongId, 0));
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (this.awaitingReply) {
+            return keyCode != GLFW.GLFW_KEY_ESCAPE || super.keyPressed(keyCode, scanCode, modifiers);
+        }
         if (keyCode == GLFW.GLFW_KEY_PAGE_UP || keyCode == GLFW.GLFW_KEY_PAGE_DOWN) {
             this.resourceList.page(keyCode == GLFW.GLFW_KEY_PAGE_UP ? -1 : 1);
             return true;
@@ -143,7 +184,8 @@ public class BiomeSearchScreen extends Screen {
                 return true;
             }
             if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
-                this.onSearchButtonPressed(this.searchButton);
+                ResourceLocation selected = this.resourceList.getSelectedResourceIdForCurrentInput();
+                submitSearch(selected == null ? this.searchBox.getValue().trim() : selected.toString());
                 return true;
             }
         }
@@ -160,8 +202,6 @@ public class BiomeSearchScreen extends Screen {
     }
 
     @Override
-    protected void renderBlurredBackground(float p_330683_) {
-
+    protected void renderBlurredBackground(float partialTick) {
     }
-
 }

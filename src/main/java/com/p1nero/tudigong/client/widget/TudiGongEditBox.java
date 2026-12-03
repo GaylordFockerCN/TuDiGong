@@ -12,13 +12,16 @@ public class TudiGongEditBox extends EditBox {
     private final int outerHeight;
 
     public TudiGongEditBox(Font font, int x, int y, int width, int height, Component hint) {
-        super(font, x + 7, y + 6, width - 14, height - 8, hint);
+        super(font, x + 8, y + (height - font.lineHeight) / 2 + 1, width - 16, height - 6, hint);
         this.outerX = x;
         this.outerY = y;
         this.outerWidth = width;
         this.outerHeight = height;
         this.setBordered(false);
+        this.setTextShadow(false);
         this.setHint(hint);
+        this.setTextColor(TudiGongUiTheme.inkPrimary());
+        this.setTextColorUneditable(TudiGongUiTheme.inkMuted());
     }
 
     @Override
@@ -28,17 +31,27 @@ public class TudiGongEditBox extends EditBox {
     }
 
     @Override
-    public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        int left = this.getX() - 7;
-        int top = this.getY() - 6;
-        int right = this.getX() + this.getWidth() + 7;
-        int bottom = this.getY() + this.getHeight() + 2;
-        int border = this.isFocused() ? 0xFFE4C36A : 0xFF8E6B43;
-        guiGraphics.fill(left, top, right, bottom, 0xD8181513);
-        guiGraphics.fill(left, top, right, top + 1, border);
-        guiGraphics.fill(left, bottom - 1, right, bottom, border);
-        guiGraphics.fill(left, top, left + 1, bottom, border);
-        guiGraphics.fill(right - 1, top, right, bottom, border);
-        super.renderWidget(guiGraphics, mouseX, mouseY, partialTick);
+    public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        int left = this.outerX;
+        int top = this.outerY;
+        int right = this.outerX + this.outerWidth;
+        int bottom = this.outerY + this.outerHeight;
+        boolean focused = this.isFocused();
+        boolean dark = TudiGongUiTheme.isDark();
+
+        this.setTextColor(TudiGongUiTheme.inkPrimary());
+        this.setTextColorUneditable(TudiGongUiTheme.inkMuted());
+
+        g.fillGradient(left, top, right, bottom, TudiGongUiTheme.inputBgTop(), TudiGongUiTheme.inputBgBot());
+        g.fill(left + 1, top + 1, right - 1, top + 2, dark ? 0x40000000 : 0x1A6B5228);
+
+        int border = focused ? TudiGongUiTheme.goldBright() : TudiGongUiTheme.goldDim();
+        TudiGongUiTheme.drawBorder(g, left, top, right, bottom, border);
+        if (focused) {
+            TudiGongUiTheme.drawBorder(g, left + 1, top + 1, right - 1, bottom - 1,
+                    TudiGongUiTheme.withAlpha(TudiGongUiTheme.gold(), 0.28F));
+        }
+
+        super.renderWidget(g, mouseX, mouseY, partialTick);
     }
 }

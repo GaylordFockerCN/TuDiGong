@@ -39,7 +39,7 @@ public record AddXaeroMapWaypointPacket(String name, BlockPos pos, @Nullable Str
 
     @Override
     public void execute(@Nullable Player playerEntity) {
-        if (Minecraft.getInstance().player != null && Minecraft.getInstance().level != null) {
+        if (com.p1nero.tudigong.ClientPreferences.XAERO.get() && Minecraft.getInstance().player != null && Minecraft.getInstance().level != null) {
             XaeroMapCompat.createWaypoint(pos, name, color);
         }
     }

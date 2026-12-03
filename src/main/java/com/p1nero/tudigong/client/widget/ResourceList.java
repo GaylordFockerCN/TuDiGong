@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 
@@ -41,6 +42,8 @@ public class ResourceList extends ObjectSelectionList<ResourceList.Entry> {
     private final EditBox box;
     private final Map<ResourceLocation, Set<String>> resourceToTagsMap = new HashMap<>();
     private final IntConsumer resultCountListener;
+    private final Consumer<ResourceLocation> preview;
+    private final Consumer<ResourceLocation> ask;
     private boolean updatingBox;
 
     public ResourceList(Minecraft minecraft, int width, int height, int y0, int y1, int itemHeight,
@@ -50,8 +53,10 @@ public class ResourceList extends ObjectSelectionList<ResourceList.Entry> {
                         Map<ResourceLocation, List<ResourceLocation>> dimensions,
                         Map<String, Set<ResourceLocation>> types,
                         Map<ResourceLocation, ResourceLocation> structureToTypeMap,
-                        IntConsumer resultCountListener) {
+                        IntConsumer resultCountListener, Consumer<ResourceLocation> preview, Consumer<ResourceLocation> ask) {
         super(minecraft, width, y1 - y0, y0, itemHeight);
+        this.preview = preview;
+        this.ask = ask;
         this.names = names;
         this.box = box;
         this.tags = tags;
@@ -65,8 +70,10 @@ public class ResourceList extends ObjectSelectionList<ResourceList.Entry> {
 
     @Override
     protected void renderListBackground(@NotNull GuiGraphics guiGraphics) {
-        guiGraphics.fill(this.getX(), this.getY(), this.getRight(), this.getBottom(), 0xC812100F);
-        TudiGongUiTheme.drawBorder(guiGraphics, this.getX(), this.getY(), this.getRight(), this.getBottom(), TudiGongUiTheme.GOLD_MUTED);
+        guiGraphics.fillGradient(this.getX(), this.getY(), this.getRight(), this.getBottom(),
+                TudiGongUiTheme.listBgTop(), TudiGongUiTheme.listBgBot());
+        TudiGongUiTheme.drawBorder(guiGraphics, this.getX(), this.getY(), this.getRight(), this.getBottom(),
+                TudiGongUiTheme.goldHairline());
     }
 
     @Override
@@ -90,9 +97,10 @@ public class ResourceList extends ObjectSelectionList<ResourceList.Entry> {
         int thumbHeight = Mth.clamp((int) ((float) (viewportHeight * viewportHeight) / this.getMaxPosition()),
                 24, viewportHeight - 8);
         int thumbTop = (int) this.getScrollAmount() * (viewportHeight - thumbHeight) / maxScroll + this.getY();
-        graphics.fill(scrollbarX, this.getY(), scrollbarX + 6, this.getBottom(), 0xFF171310);
-        graphics.fill(scrollbarX + 1, thumbTop, scrollbarX + 5, thumbTop + thumbHeight, TudiGongUiTheme.GOLD_MUTED);
-        graphics.fill(scrollbarX + 2, thumbTop + 1, scrollbarX + 4, thumbTop + thumbHeight - 1, TudiGongUiTheme.GOLD);
+        boolean dark = TudiGongUiTheme.isDark();
+        graphics.fill(scrollbarX + 1, this.getY(), scrollbarX + 5, this.getBottom(), dark ? 0x16FFF0C8 : 0x1A40301C);
+        graphics.fill(scrollbarX + 1, thumbTop, scrollbarX + 5, thumbTop + thumbHeight, TudiGongUiTheme.goldDim());
+        graphics.fill(scrollbarX + 2, thumbTop + 1, scrollbarX + 4, thumbTop + thumbHeight - 1, TudiGongUiTheme.gold());
     }
 
     @Override
@@ -248,32 +256,60 @@ public class ResourceList extends ObjectSelectionList<ResourceList.Entry> {
     public class Entry extends ObjectSelectionList.Entry<Entry> {
         private final ResourceLocation resourceId;
         private final String displayName;
+        private final TudiGongButton previewButton;
+        private final TudiGongButton askButton;
 
         private Entry(ResourceLocation resourceId, String displayName) {
             this.resourceId = resourceId;
             this.displayName = displayName;
+            this.previewButton = TudiGongButton.preview(0, 0,
+                    Math.max(46, minecraft.font.width(Component.translatable("gui.tudigong.preview")) + 12), 18,
+                    Component.translatable("gui.tudigong.preview"), b -> preview.accept(resourceId));
+            Component askLabel = Component.translatable("button.tudigong.ask");
+            this.askButton = TudiGongButton.primary(0, 0, Math.max(46, minecraft.font.width(askLabel) + 12), 18,
+                    askLabel, button -> ask.accept(resourceId));
         }
 
         @Override
         public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
                            int mouseX, int mouseY, boolean isMouseOver, float partialTicks) {
             boolean selected = ResourceList.this.getSelected() == this;
-            int background = selected ? 0xD05B2525 : isMouseOver ? 0xB43A2A21 : (index & 1) == 0 ? 0x781D1916 : 0x70241E19;
-            graphics.fill(left, top, left + width, top + height, background);
+            boolean dark = TudiGongUiTheme.isDark();
+            int rowTop = top + 1;
+            int rowBottom = top + height - 1;
+            int bgTop = selected ? TudiGongUiTheme.cardSelectedTop()
+                    : isMouseOver ? TudiGongUiTheme.cardHoverTop()
+                    : (index & 1) == 0 ? TudiGongUiTheme.cardBgEven() : TudiGongUiTheme.cardBgOdd();
+            int bgBot = selected ? TudiGongUiTheme.cardSelectedBot()
+                    : isMouseOver ? TudiGongUiTheme.cardHoverBot()
+                    : (index & 1) == 0 ? TudiGongUiTheme.cardBgEven() : TudiGongUiTheme.cardBgOdd();
+            graphics.fillGradient(left, rowTop, left + width, rowBottom, bgTop, bgBot);
+            TudiGongUiTheme.drawBorder(graphics, left, rowTop, left + width, rowBottom,
+                    selected ? TudiGongUiTheme.gold() : (isMouseOver ? TudiGongUiTheme.goldDim() : TudiGongUiTheme.goldHairline()));
             if (selected || isMouseOver) {
-                graphics.fill(left, top, left + 2, top + height, selected ? TudiGongUiTheme.GOLD : TudiGongUiTheme.GOLD_MUTED);
+                graphics.fill(left, rowTop, left + 2, rowBottom,
+                        selected ? TudiGongUiTheme.goldBright() : TudiGongUiTheme.gold());
             }
 
-            int textWidth = width - 14;
+            askButton.setX(left + width - askButton.getWidth() - 4);
+            askButton.setY(top + (height - 18) / 2);
+            previewButton.setX(askButton.getX() - previewButton.getWidth() - 5);
+            previewButton.setY(top + (height - 18) / 2);
+            previewButton.render(graphics, mouseX, mouseY, partialTicks);
+            askButton.render(graphics, mouseX, mouseY, partialTicks);
+            int textWidth = Math.max(0, previewButton.getX() - left - 12);
             String name = minecraft.font.plainSubstrByWidth(this.displayName, textWidth);
-            graphics.drawString(minecraft.font, name, left + 6, top + 4, TudiGongUiTheme.INK, false);
+            int nameCol = selected ? 0xFFFFF6E4 : TudiGongUiTheme.inkPrimary();
+            int typeCol = selected ? 0xFFF3DDA8 : TudiGongUiTheme.gold();
+            int dimCol = selected ? 0xFFD9C7A6 : TudiGongUiTheme.inkMuted();
+            graphics.drawString(minecraft.font, name, left + 7, top + 4, nameCol, dark);
 
             int y = top + 16;
             if (ResourceList.this.structureToTypeMap != null) {
                 ResourceLocation typeKey = ResourceList.this.structureToTypeMap.get(this.resourceId);
                 if (typeKey != null && !typeKey.getPath().equals("none")) {
                     drawClipped(graphics, Component.translatable("gui.tudigong.search.type", Component.literal(typeKey.toString())),
-                            left + 6, y, textWidth, 0xFFB7A278);
+                            left + 7, y, textWidth, typeCol);
                     y += 11;
                 }
             }
@@ -281,7 +317,7 @@ public class ResourceList extends ObjectSelectionList<ResourceList.Entry> {
             List<ResourceLocation> dims = ResourceList.this.dimensions == null ? null : ResourceList.this.dimensions.get(this.resourceId);
             if (dims != null && !dims.isEmpty() && y + minecraft.font.lineHeight <= top + height) {
                 String dimensionNames = dims.stream().map(TextUtil::getDimensionName).collect(Collectors.joining(", "));
-                drawClipped(graphics, Component.translatable("gui.tudigong.search.dimensions", dimensionNames), left + 6, y, textWidth, 0xFF918A7D);
+                drawClipped(graphics, Component.translatable("gui.tudigong.search.dimensions", dimensionNames), left + 7, y, textWidth, dimCol);
             }
         }
 
@@ -301,6 +337,7 @@ public class ResourceList extends ObjectSelectionList<ResourceList.Entry> {
         @Override
         public boolean mouseClicked(double mouseX, double mouseY, int button) {
             if (button == 0) {
+                if (previewButton.mouseClicked(mouseX, mouseY, button) || askButton.mouseClicked(mouseX, mouseY, button)) return true;
                 ResourceList.this.setSelected(this);
                 return true;
             }

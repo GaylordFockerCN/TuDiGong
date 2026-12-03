@@ -1,15 +1,15 @@
 package com.p1nero.tudigong.network.packet.server;
 
 import com.p1nero.tudigong.network.BasePacket;
+import com.p1nero.tudigong.network.TDGPacketHandler;
+import com.p1nero.tudigong.network.packet.client.OpenTudiGongDialoguePacket;
 import com.p1nero.tudigong.entity.TudiGongEntity;
 import com.p1nero.tudigong.util.StructureTagManager;
 import com.p1nero.tudigong.util.StructureUtils;
-import net.minecraft.ResourceLocationException;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -47,62 +47,30 @@ public record HandleSearchPacket(int entityID, String searchString, boolean isSt
         }
 
         Entity entity = serverPlayer.level().getEntity(this.entityID());
-        if (!(entity instanceof TudiGongEntity tudiGongEntity)) {
+        if (!(entity instanceof TudiGongEntity tudiGongEntity) || !tudiGongEntity.acceptsSearch(serverPlayer)) {
+            TDGPacketHandler.sendToPlayer(new OpenTudiGongDialoguePacket(this.entityID(), false,
+                    Component.translatable("entity.tudigong.tudigong.tudigong.answer5"), false, false), serverPlayer);
             return;
         }
 
-        // Pass the original search term to the handler
-        resolveResourceLocation(serverPlayer).ifPresent(resourceLocation ->
-                tudiGongEntity.handleSearch(serverPlayer, this.searchString, resourceLocation, isStructure)
+        resolveResourceLocation(serverPlayer).ifPresentOrElse(resourceLocation ->
+                tudiGongEntity.handleSearch(serverPlayer, this.searchString, resourceLocation, isStructure),
+                () -> tudiGongEntity.replyNotFound(serverPlayer)
         );
     }
 
     private Optional<ResourceLocation> resolveResourceLocation(ServerPlayer player) {
         if (isStructure) {
             if (searchString.startsWith(TAG_PREFIX)) {
-                return handleTagSearch(player);
+                return StructureTagManager.getRandomStructureForTag(searchString.substring(TAG_PREFIX.length()));
             } else if (searchString.startsWith(SET_PREFIX)) {
-                return handleStructureSetSearch(player);
+                return StructureUtils.getRandomStructureForSet(player.serverLevel(), searchString.substring(SET_PREFIX.length()));
             }
         }
-        return handleDirectSearch(player);
-    }
-
-    private Optional<ResourceLocation> handleTagSearch(ServerPlayer player) {
-        String tagName = searchString.substring(TAG_PREFIX.length());
-        Optional<ResourceLocation> structureOpt = StructureTagManager.getRandomStructureForTag(tagName);
-        if (structureOpt.isEmpty()) {
-            player.sendSystemMessage(Component.translatable("error.tudigong.tag_not_found", tagName));
+        ResourceLocation id = ResourceLocation.tryParse(searchString);
+        if (id != null || !isStructure) {
+            return Optional.ofNullable(id);
         }
-        return structureOpt;
-    }
-
-    private Optional<ResourceLocation> handleStructureSetSearch(ServerPlayer player) {
-        String setName = searchString.substring(SET_PREFIX.length());
-        Optional<ResourceLocation> structureOpt = StructureUtils.getRandomStructureForSet(player.serverLevel(), setName);
-        if (structureOpt.isEmpty()) {
-            player.sendSystemMessage(Component.translatable("error.tudigong.set_not_found", setName));
-        }
-        return structureOpt;
-    }
-
-    private Optional<ResourceLocation> handleDirectSearch(ServerPlayer player) {
-        try {
-            // Try to parse as a direct ResourceLocation first.
-            ResourceLocation resourceLocation = ResourceLocation.parse(searchString);
-            return Optional.of(resourceLocation);
-        } catch (ResourceLocationException e) {
-            // If that fails, try our fallback search by structure type name.
-            return StructureUtils.findStructureByTypeName(player.server.registryAccess(), searchString)
-                    .map(key -> {
-                        // If found, convert the key back to a location.
-                        return Optional.of(key.location());
-                    })
-                    .orElseGet(() -> {
-                        // If still not found, then send the error to the player.
-                        player.sendSystemMessage(Component.translatable("error.tudigong.invalid_resource_location", searchString));
-                        return Optional.empty();
-                    });
-        }
+        return StructureUtils.findStructureByTypeName(player.registryAccess(), searchString).map(key -> key.location());
     }
 }
